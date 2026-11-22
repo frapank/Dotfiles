@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034
 # settings
 
-readonly G0WM_URL=https://github.com/frapank/g0wm.git
+readonly G0WM_URL=https://codeberg.org/frapank/G0wm.git
 # wlroots 0.20.2, with the newer wayland 1.25.0, libdrm 2.4.131, xkbcommon 1.13.1,
 # wayland-protocols 1.47 and pixman 0.46.4 it needs: Debian 13 has none of them
 readonly WLR_URL=https://gitlab.freedesktop.org/wlroots/wlroots.git

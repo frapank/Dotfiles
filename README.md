@@ -215,3 +215,5 @@ This repository may contain AI-assisted code and documentation. Not every commit
 ## License
 
 GPL-3.0, see [LICENSE](LICENSE).
+
+Source: [Codeberg](https://codeberg.org/frapank/Dotfiles).
