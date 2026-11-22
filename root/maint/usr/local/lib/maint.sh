@@ -133,7 +133,7 @@ ready() {
         fi
         ;;
     scrub)
-        if ! on_ac; then
+        if [ "${SCRUB_FORCE:-0}" = 0 ] && ! on_ac; then
             echo 'On battery'
             return 2
         fi

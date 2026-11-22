@@ -20,6 +20,7 @@ A job run by hand starts now; retry waits for an active run to finish.
   retry [JOB...] retry failed or interrupted jobs, or the named jobs; waits for the lock
   JOB           home thumbs trash update disks kernels packages firmware integrity
                 cves vesktop scrub blocklist
+  scrub --force run scrub even on battery
   apt-snapshot  the snapshot of / that apt takes before it changes anything
   -h, --help    show this help
 
@@ -31,6 +32,7 @@ Examples:
   doas maint plan
   doas maint logs update
   doas maint retry
+  doas maint scrub --force
 
 Exit status: 0 on success or postponement, 1 on failure, 2 on bad usage.
 EOF
@@ -680,7 +682,7 @@ job_packages() {
 # scrub
 
 job_scrub() {
-    if ! on_ac; then
+    if [ "${SCRUB_FORCE:-0}" = 0 ] && ! on_ac; then
         postpone "on battery"
         return 2
     fi
@@ -705,6 +707,7 @@ job_blocklist() {
 . /usr/local/lib/maint.sh
 
 main() {
+    SCRUB_FORCE=0
     case ${1:-} in -h | --help)
         [ $# -eq 1 ] || bad "extra operand '$2'"
         help
@@ -720,6 +723,14 @@ main() {
         ;;
     retry)
         for name; do valid_job "$name" || bad "unknown job '$name'"; done
+        ;;
+    scrub)
+        if [ $# -gt 0 ]; then
+            [ "$1" = --force ] || bad "unknown option '$1'"
+            shift
+            SCRUB_FORCE=1
+        fi
+        [ $# -eq 0 ] || bad "extra operand '$1'"
         ;;
     run | update-now | apt-snapshot | loop)
         [ $# -eq 0 ] || bad "extra operand '$1'"
