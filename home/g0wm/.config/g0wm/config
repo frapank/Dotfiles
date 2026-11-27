@@ -17,6 +17,17 @@ look {
         runnersuggest #8a8a8aff #0a0a0aff #0a0a0aff
         runnersel #e9e9e9ff #333333ff #333333ff
         runnericon #e9e9e9ff #333333ff #555555ff
+        # #00000000 follows norm, sel or urg
+        bar #00000000 #00000000 #00000000
+        tagempty #00000000 #00000000 #00000000
+        tagocc #00000000 #00000000 #00000000
+        tagsel #00000000 #00000000 #00000000
+        tagurg #00000000 #00000000 #00000000
+        border #00000000 #00000000 #00000000
+        bordersel #00000000 #00000000 #00000000
+        borderurg #00000000 #00000000 #00000000
+        traymenu #00000000 #00000000 #00000000
+        traymenusel #00000000 #00000000 #00000000
     }
     rootcolor #191919ff
     fullscreen_bg #0a0a0aff
@@ -27,16 +38,16 @@ look {
 }
 
 windows {
-    borderpx 3
+    borderpx 1
     # normal or squircle
     cornerstyle squircle
-    cornerpx 12
+    cornerpx 20
     gaps 2
-    gappx 2
-    titlepadding 8
+    gappx_inner 5
+    gappx_outer 4
+    titlepadding 2
     alwaysprivate false
     privatetitle "G0wm is hiding this window"
-    # the close button, and the dots of private and public windows
     titleclosecolor #d8625eff
     privatecolor #cba6ceff
     publiccolor #88bcdbff
@@ -45,7 +56,6 @@ windows {
 # what screen sharing shows instead of a private window
 private {
     text "G0wm is hiding this window"
-    # the logo of g0wm, twice the default size
     image @HOME@/.config/g0wm/private.png
     imagesize 128
     color #0a0a0aff
@@ -53,15 +63,19 @@ private {
 }
 
 bar {
-    barpadding 4
+    barpadding 0
+    # -1 follows barpadding
+    barmarginx 0
+    barmarginy 0
+    # -1 follows the font height
+    barcontentpad -1
+    barsectiongap 0
+    barradius 0
     # times the font height, 0 for automatic
-    barheight 1.5
-    # same corner as the bar: cornerpx 12 on a ~30px tall bar is 0.8 of its
-    # half height, the dots get that share of theirs
-    bartagdotround 0.6
+    barheight 1.35
+    bartagdotround 0.55
     runner_pillheight 1
     runner_pillpadding 1
-    # the dot of the notifications, the colors of private and public windows
     notification_privatecolor #cba6ceff
     notification_publiccolor #88bcdbff
     # a hidden notification is left out of screen sharing, with no placeholder
@@ -73,6 +87,10 @@ opacity {
     opacity_enabled false
     opacity_focus 0.82
     opacity_unfocus 0.82
+    # below 0 follows opacity_deco
+    opacity_bar -1
+    opacity_title -1
+    opacity_border -1
     # normal or blur
     opacity_type blur
 }
@@ -83,9 +101,8 @@ input {
     repeat_delay 300
     cursor_theme Bibata-Modern-Classic
     cursor_size 20
-    # none, flat or adaptive, speed from -1 to 1
+    # none, flat or adaptive
     accel_profile flat
-    # the same three, for touchpads
     touchpad_natural_scrolling true
 }
 
@@ -94,12 +111,10 @@ layout "[ ]" tile
 layout "| |" tabbed
 
 # rule: id and title match any part of them
-# the volume, opened from the bar for a moment: floating
 rule {
     id pavucontrol
     isfloating true
 }
-# the password prompt of polkit: floating, and never in screen sharing
 rule {
     id polkit-mate
     isfloating true
