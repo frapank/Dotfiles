@@ -1,0 +1,11 @@
+[Unit]
+Description=Maintenance every hour
+
+# on the wall clock: an hour that passed while the PC slept runs at the wake up
+[Timer]
+OnBootSec=15min
+OnCalendar=hourly
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

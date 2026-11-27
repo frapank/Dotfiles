@@ -2,13 +2,10 @@
 Description=Maintenance: snapshots, updates and cleanup
 After=local-fs.target
 
+# maint.timer starts it every hour: it runs the due jobs and exits
 [Service]
-ExecStart=/usr/local/sbin/maint loop
+Type=oneshot
+ExecStart=/usr/local/sbin/maint run
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-Restart=on-failure
-RestartSec=60
-
-[Install]
-WantedBy=multi-user.target

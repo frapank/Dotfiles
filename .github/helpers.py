@@ -356,13 +356,15 @@ class Helpers(unittest.TestCase):
 
     def test_maintenance_notification_actions(self):
         source = (REPO / 'root/maint/usr/local/sbin/maint').read_text()
-        function = re.search(r'^notify_job\(\) \{.*?^\}', source, re.M | re.S)[0]
+        function = re.search(r'^notify_wait\(\) \{.*?^\}', source, re.M | re.S)[0]
         self.mock('notify-send', 'printf "%s" "${CHOICE:-}"')
         self.mock('foot')
         for action, expected in [('retry', 'foot --hold -- doas /usr/local/sbin/maint retry update'),
                                  ('default', 'foot -- /usr/local/bin/logs -p service maint')]:
             result = subprocess.run(['sh', '-c', 'as_user() { "$@"; }\n' + function +
-                                     '\nnotify_job update; wait'], env=dict(self.env, CHOICE=action),
+                                     '\nnotify_wait critical G "Maintenance failed" "update: failed" retry=Retry'
+                                     ' as_user foot --hold -- doas /usr/local/sbin/maint retry update'],
+                                    env=dict(self.env, CHOICE=action),
                                     text=True, capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(expected, self.calls())

@@ -1,18 +1,42 @@
 # shellcheck shell=sh
 
-JOBS='home thumbs trash update disks kernels packages firmware integrity cves vesktop scrub blocklist'
+# job, days between runs, what it needs before it starts (the need_ functions)
+JOBTAB='
+home       1   home_subvol
+thumbs     1   session
+trash      1   session
+update     1   session apt battery disk
+disks      7
+kernels    7   apt
+packages   7   apt
+firmware   7
+integrity  7   apt
+cves       7
+vesktop    1   session
+scrub      30  ac no_scrub
+blocklist  1
+'
+JOBS=$(printf '%s\n' "$JOBTAB" | awk 'NF { printf "%s%s", s, $1; s = " " }')
 
 valid_job() {
     case " $JOBS " in *" $1 "*) return 0 ;; esac
     return 1
 }
 
+# sets r_days and r_needs for job $1
+job_row() {
+    while read -r r_job r_days r_needs; do
+        [ "$r_job" = "$1" ] && return 0
+    done <<ROWS
+$JOBTAB
+ROWS
+    r_days=1 r_needs=
+    return 1
+}
+
 interval() {
-    case $1 in
-    disks | kernels | packages | firmware | integrity | cves) echo $((7 * DAY)) ;;
-    scrub) echo $((30 * DAY)) ;;
-    *) echo "$DAY" ;;
-    esac
+    job_row "$1"
+    echo $((r_days * DAY))
 }
 
 process_start() {
@@ -42,16 +66,6 @@ load_job() {
             reason) m_reason=$value ;;
             esac
         done <"$STATE/jobs/$1/state"
-    elif [ -e "$STATE/$1.failed" ]; then
-        m_state=failed
-        m_attempt=$(stat -c %Y "$STATE/$1.failed")
-        m_finished=$m_attempt
-        m_reason='Previous run failed; last success is unknown'
-    elif [ -e "$STATE/$1" ]; then
-        m_state=ok
-        m_success=$(stat -c %Y "$STATE/$1")
-        m_attempt=$m_success m_finished=$m_success
-        m_reason='Imported previous successful run'
     fi
     if [ "$m_state" = running ]; then
         if [ "$m_pid" = 0 ] || [ "$m_boot" != "$(cat /proc/sys/kernel/random/boot_id)" ] ||
@@ -69,7 +83,7 @@ load_job() {
         m_next=$((m_success + $(interval "$1") - 1800))
         [ "$m_success" -le "$(date +%s)" ] || m_next=0
     else
-        m_next=$((m_finished + 3600))
+        m_next=$((m_finished + 3600 - 1800))
         [ "$m_finished" -le "$(date +%s)" ] || m_next=0
     fi
 }
@@ -84,71 +98,81 @@ save_job() {
     } >"$m_tmp" && mv -f -- "$m_tmp" "$STATE/jobs/$1/state"
 }
 
+# the reason goes in the line job() logs at the end
 postpone() {
-    log "${MAINT_JOB:-update}: $*"
     if valid_job "${MAINT_JOB:-}"; then
         printf '%s\n' "$*" >"$STATE/jobs/$MAINT_JOB/reason"
+    else
+        log "update: $*"
     fi
 }
 
+# each need prints why the job cannot start: 2 when it can later, 1 when it needs fixing
+need_session() {
+    pgrep -xo g0wm >/dev/null && return 0
+    echo 'No desktop session'
+    return 2
+}
+
+need_apt() {
+    apt_busy || return 0
+    echo 'APT is running'
+    return 2
+}
+
+need_battery() {
+    b=$(battery)
+    [ -n "$b" ] && [ "$b" -le "$BATTERY_MIN" ] || return 0
+    echo "Battery at $b%"
+    return 2
+}
+
+need_disk() {
+    used=$(df --output=pcent / | tail -n1 | tr -dc 0-9)
+    case $used in '' | *[!0-9]*)
+        echo 'Cannot read free disk space'
+        return 1
+        ;;
+    esac
+    [ "$((100 - used))" -lt "$MIN_FREE" ] || return 0
+    echo "Root filesystem is $used% full"
+    return 1
+}
+
+need_home_subvol() {
+    [ "$(stat -f -c %T /home)" = btrfs ] && btrfs subvolume show /home >/dev/null 2>&1 && return 0
+    echo 'Home is not a Btrfs subvolume'
+    return 1
+}
+
+need_ac() {
+    [ "${SCRUB_FORCE:-0}" = 0 ] || return 0
+    on_ac && return 0
+    echo 'On battery'
+    return 2
+}
+
+need_no_scrub() {
+    btrfs scrub status / 2>/dev/null | grep -q 'Status:.*running' || return 0
+    echo 'Scrub is already running'
+    return 2
+}
+
+# prints why a job cannot run on this system: it is left out of the runs
+missing() {
+    case $1 in
+    blocklist) [ ! -x /usr/local/sbin/dns-blocklist ] || return 1 ;;
+    *) return 1 ;;
+    esac
+    echo 'DNS blocklist helper is not installed'
+}
+
 ready() {
-    case $1 in
-    thumbs | trash | update | vesktop)
-        if ! pgrep -xo g0wm >/dev/null; then
-            echo 'No desktop session'
-            return 2
-        fi
-        ;;
-    esac
-    case $1 in
-    update | kernels | packages | integrity)
-        if apt_busy; then
-            echo 'APT is running'
-            return 2
-        fi
-        ;;
-    esac
-    case $1 in
-    home)
-        if [ "$(stat -f -c %T /home)" != btrfs ] || ! btrfs subvolume show /home >/dev/null 2>&1; then
-            echo 'Home is not a Btrfs subvolume'
-            return 1
-        fi
-        ;;
-    update)
-        b=$(battery)
-        if [ -n "$b" ] && [ "$b" -le "$BATTERY_MIN" ]; then
-            echo "Battery at $b%"
-            return 2
-        fi
-        used=$(df --output=pcent / | tail -n1 | tr -dc 0-9)
-        case $used in '' | *[!0-9]*)
-            echo 'Cannot read free disk space'
-            return 1
-            ;;
-        esac
-        if [ "$((100 - used))" -lt "$MIN_FREE" ]; then
-            echo "Root filesystem is $used% full"
-            return 1
-        fi
-        ;;
-    scrub)
-        if [ "${SCRUB_FORCE:-0}" = 0 ] && ! on_ac; then
-            echo 'On battery'
-            return 2
-        fi
-        if btrfs scrub status / 2>/dev/null | grep -q 'Status:.*running'; then
-            echo 'Scrub is already running'
-            return 2
-        fi
-        ;;
-    blocklist)
-        if [ ! -x /usr/local/sbin/dns-blocklist ]; then
-            echo 'DNS blocklist helper is not installed'
-            return 2
-        fi
-        ;;
-    esac
+    missing "$1" && return 2
+    job_row "$1"
+    for r_need in $r_needs; do
+        "need_$r_need" || return
+    done
     return 0
 }
 
@@ -224,30 +248,28 @@ job() {
     m_reason=$(cat "$STATE/jobs/$j_name/reason")
     if [ -z "$m_reason" ]; then
         m_reason=$(tail -n 1 "$STATE/jobs/$j_name/log")
+        m_reason=${m_reason#"$j_name: "}
     fi
     m_reason=$(printf '%s' "$m_reason" | tr '\n\r\t' '   ' | tr -cd '[:print:]' | cut -c 1-240)
     case $j_rc in
     0)
         m_state=ok m_success=$m_finished
-        rm -f -- "$STATE/$j_name.failed"
-        log "$j_name: ok"
+        log "$j_name: ok in $(dur "$m_duration")"
         ;;
     2)
         m_state=postponed
         [ -n "$m_reason" ] || m_reason='Waiting for prerequisites'
-        rm -f -- "$STATE/$j_name.failed"
-        log "$j_name: postponed, retry in one hour"
+        TIMER_NEXT=$(timer_next)
+        log "$j_name: postponed until $(when "$(next_run $((m_finished + 1800)))"): $m_reason"
         ;;
     129 | 130 | 137 | 143)
         m_state=interrupted m_reason="Interrupted (exit status $j_rc)"
-        date >"$STATE/$j_name.failed"
-        log "$j_name: interrupted ($j_rc)"
+        log "$j_name: interrupted (exit status $j_rc)"
         ;;
     *)
         m_state=failed
         [ -n "$m_reason" ] || m_reason="Exited with status $j_rc"
-        date >"$STATE/$j_name.failed"
-        log "$j_name: FAILED ($j_rc)"
+        log "$j_name: FAILED after $(dur "$m_duration"): $m_reason"
         ;;
     esac
     save_job "$j_name" || return 1
@@ -258,7 +280,8 @@ job() {
     case $j_rc in
     0 | 2) return 0 ;;
     *)
-        [ "$j_rc" = 3 ] || notify_job "$j_name"
+        [ "$j_rc" = 3 ] || notify critical 󰖷 "Maintenance failed" "$j_name: $m_reason" \
+            retry=Retry as_user foot --hold -- doas /usr/local/sbin/maint retry "$j_name"
         return 1
         ;;
     esac
@@ -278,7 +301,7 @@ run_due() {
     public || return 1
     grub_quiet || run_rc=1
     for run_job in $JOBS; do
-        [ "$run_job" != blocklist ] || [ -x /usr/local/sbin/dns-blocklist ] || continue
+        missing "$run_job" >/dev/null && continue
         if due "$run_job"; then job "$run_job" || run_rc=1; fi
     done
     public || run_rc=1
@@ -315,17 +338,56 @@ when() {
     if [ "$1" = 0 ]; then printf never; else date -d "@$1" '+%F %R'; fi
 }
 
+dur() {
+    if [ "$1" -lt 60 ]; then
+        echo "${1}s"
+    elif [ "$1" -lt 3600 ]; then
+        echo "$(($1 / 60))m $(($1 % 60))s"
+    else
+        echo "$(($1 / 3600))h $(($1 % 3600 / 60))m"
+    fi
+}
+
+# when maint.timer passes next, empty when it is not active
+timer_next() {
+    tn=$(systemctl show -P NextElapseUSecRealtime maint.timer 2>/dev/null) || return 0
+    [ -z "$tn" ] || date -d "$tn" +%s 2>/dev/null || :
+}
+
+# the pass of the timer that runs what is due at $1: one an hour from TIMER_NEXT
+next_run() {
+    nr=${TIMER_NEXT:-}
+    if [ -z "$nr" ]; then
+        [ "$1" -gt "$(date +%s)" ] && echo "$1" || date +%s
+        return 0
+    fi
+    while [ "$nr" -lt "$1" ]; do nr=$((nr + 3600)); done
+    echo "$nr"
+}
+
 status() {
     status_jobs=${1:-$JOBS}
-    printf '%-10s %-12s %-16s %-16s %s\n' JOB STATE 'LAST SUCCESS' 'NEXT DUE' DETAILS
+    TIMER_NEXT=$(timer_next)
+    printf '%-10s %-12s %-16s %-16s %s\n' JOB STATE 'LAST SUCCESS' 'NEXT RUN' DETAILS
     for status_job in $status_jobs; do
         load_job "$status_job"
-        if [ "$m_state" = running ]; then next=running; elif [ "$m_next" -le "$(date +%s)" ]; then next=now; else next=$(when "$m_next"); fi
+        if [ "$m_state" = running ]; then
+            next=running
+        elif [ -z "$TIMER_NEXT" ] && [ "$m_next" -le "$(date +%s)" ]; then
+            next=now
+        else
+            next=$(when "$(next_run "$m_next")")
+        fi
         printf '%-10s %-12s %-16s %-16s %s\n' "$status_job" "$m_state" "$(when "$m_success")" "$next" "$m_reason"
         if [ $# -gt 0 ]; then
-            printf 'Last attempt: %s\nFinished: %s\nDuration: %ss\n' "$(when "$m_attempt")" "$(when "$m_finished")" "$m_duration"
+            printf 'Last attempt: %s\nFinished: %s\nDuration: %s\n' "$(when "$m_attempt")" "$(when "$m_finished")" "$(dur "$m_duration")"
         fi
     done
+    if [ -n "$TIMER_NEXT" ]; then
+        printf '\nNext check: %s\n' "$(when "$TIMER_NEXT")"
+    else
+        printf '\nmaint.timer is not active: nothing runs by itself\n'
+    fi
     if [ $# -eq 0 ]; then
         printf '\nSnapshots of %s\n' "$SNAPDIR"
         snapshots "$SNAPDIR" home 2>/dev/null || :
@@ -340,21 +402,22 @@ status() {
 }
 
 plan() {
+    TIMER_NEXT=$(timer_next)
     printf '%-10s %-12s %s\n' JOB ACTION REASON
     for plan_job in ${1:-$JOBS}; do
         load_job "$plan_job"
-        if [ "$plan_job" = blocklist ] && [ ! -x /usr/local/sbin/dns-blocklist ]; then
-            printf '%-10s %-12s %s\n' "$plan_job" unavailable 'DNS blocklist helper is not installed'
+        if plan_reason=$(missing "$plan_job"); then
+            printf '%-10s %-12s %s\n' "$plan_job" unavailable "$plan_reason"
         elif [ "$m_state" = running ]; then
             printf '%-10s %-12s %s\n' "$plan_job" running 'Already running'
         elif [ "$m_next" -gt "$(date +%s)" ]; then
-            printf '%-10s %-12s %s\n' "$plan_job" wait "Next due: $(when "$m_next")"
+            printf '%-10s %-12s %s\n' "$plan_job" wait "Next due: $(when "$m_next"), runs at $(when "$(next_run "$m_next")")"
         else
             plan_reason=$(ready "$plan_job")
             plan_code=$?
             case $plan_code in 0)
                 plan_action=run
-                plan_reason='Due; network and package checks happen during execution'
+                plan_reason="Due, runs at $(when "$(next_run "$m_next")"); network and package checks happen then"
                 ;;
             2) plan_action=postpone ;; *) plan_action=blocked ;; esac
             printf '%-10s %-12s %s\n' "$plan_job" "$plan_action" "$plan_reason"

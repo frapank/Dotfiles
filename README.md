@@ -68,7 +68,7 @@ Maintenance failures offer Logs and Retry; DNS information offers Restart and Lo
 
 ## Maint
 
-maint is the service that handles the maintenance of the system automatically. Every hour it checks what there is to do and does it:
+maint is the service that handles the maintenance of the system automatically. maint.timer starts it every hour, on the wall clock so that the hours spent asleep count too, and it does what is due:
 - every day: snapshot of /home (it keeps 14), cleanup of old thumbnails and trash, update of the system and of the DNS blocklist, and the Vesktop version check.
 - every week: old kernels and orphan packages (apt autoremove; the kernels a snapshot of / boots are kept), firmware, disk health, the integrity of the package files (debsums), the security fixes in Debian not installed yet (debsecan).
 - every month: btrfs scrub, only with the PC plugged in.
@@ -76,11 +76,10 @@ maint is the service that handles the maintenance of the system automatically. E
 The update starts only if you are logged in, with the battery above 20% and enough free disk. First it takes a snapshot of / that can be booted from GRUB, then it installs. Every phase sends a notification, the last one lists the services still on the old libraries (needrestart) and restarts them. apt takes the same snapshot when you run it by hand, before dpkg changes anything. A snapshot boots with a throwaway overlay in RAM (overlayroot).
 For the snapshots there are snap, that shows and restores the versions of a file, and forget, that deletes it from all the snapshots.
 
-`doas maint status` shows each job's state, last successful run and next due time.
+`doas maint status` shows each job's state, last successful run and the timer pass that runs it next.
 `doas maint status update` also shows the latest attempt, finish time, duration and
 reason. Attempts and successes are stored separately under `/var/lib/maint/jobs`;
-existing job data is preserved. A failed legacy timestamp cannot establish the
-last success and is shown as unknown. A run interrupted by a crash or reboot is
+existing job data is preserved. A run interrupted by a crash or reboot is
 reported as interrupted and becomes due again. The public status used by the bar
 and Fastfetch contains success timestamps and running, failed and postponed jobs;
 job logs and detailed failure reasons remain readable only by root.
@@ -94,9 +93,11 @@ job logs and detailed failure reasons remain readable only by root.
 - `doas maint retry [JOB...]` retries failed or interrupted jobs, or the named jobs.
   If maintenance is busy, it prints `Retry queued` and waits for the lock in the
   terminal. With no named jobs, failures are checked again after the wait.
-- Failed and postponed jobs become due again after one hour. Postponements keep
-  the previous success time and record their reason. Direct job commands and
-  `maint run` return failure when work fails; a postponed job is not an error.
+- Failed and postponed jobs run again at the first hourly pass at least 30 minutes
+  later. Postponements keep the previous success time and record their reason.
+  Direct job commands and `maint run` return failure when work fails; a postponed
+  job is not an error. Notifications wait for their buttons in a unit of their own,
+  so they keep working after the hourly run has ended.
 
 The bar shows `running`, `waiting` or `failed`; its notification lists the jobs.
 The retry buttons use `maint retry` and wait for an active run to finish.

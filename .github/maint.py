@@ -4,6 +4,7 @@
 import fcntl
 import os
 from pathlib import Path
+import re
 import select
 import shlex
 import subprocess
@@ -40,7 +41,9 @@ class Maintenance(unittest.TestCase):
 id() { printf '0\n'; }
 snapshots() { :; }
 grub_quiet() { return 0; }
-notify_job() { printf '%s\n' "$1" >>"$STATE/notified"; }
+as_user() { printf '%s\n' "$*" >>"$STATE/notified"; }
+detach() { "$@" >/dev/null 2>&1 9>&- & }
+systemctl() { return 1; }
 ready() { return 0; }
 '''
         for name in JOBS:
@@ -82,7 +85,6 @@ ready() { return 0; }
         state = self.record('home')
         self.assertEqual(state['state'], 'ok')
         self.assertGreater(int(state['success']), success)
-        self.assertFalse((self.state / 'home.failed').exists())
 
     def test_postponement_keeps_last_success(self):
         self.seed('home', success=50)
@@ -217,13 +219,83 @@ battery() { echo 18; }
         self.assertEqual(data.read_text(), '/usr/bin/changed-file\n')
         self.assertEqual(self.record('integrity')['state'], 'ok')
 
-    def test_failed_legacy_timestamp_is_not_a_success(self):
+    def test_job_data_is_not_a_run(self):
         self.state.mkdir()
-        (self.state / 'update').touch()
-        (self.state / 'update.failed').touch()
-        result = self.run_maint('status', 'update')
-        self.assertIn('unknown', result.stdout)
+        (self.state / 'kernels').write_text('linux-image-6.12.0-1-amd64\n')
+        result = self.run_maint('status', 'kernels')
         self.assertIn('never', result.stdout)
+        self.assertIn('run', self.run_maint('plan', 'kernels').stdout)
+
+    def test_failure_notifies_with_retry(self):
+        self.run_maint('home', code=1, JOB_home_RC='1')
+        path = self.state / 'notified'
+        deadline = time.monotonic() + 3
+        while not path.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        sent = path.read_text()
+        self.assertIn('Maintenance failed', sent)
+        self.assertIn('home: home output', sent)
+        self.assertIn('-A retry=Retry', sent)
+
+    def test_journal_has_one_line_per_outcome(self):
+        result = self.run_maint('home')
+        self.assertIn('home: ok in 0s', result.stdout)
+        self.extra = 'job_home() { postpone "Low free space"; return 2; }'
+        result = self.run_maint('home')
+        self.assertRegex(result.stdout, r'home: postponed until [0-9-]+ [0-9:]+: Low free space')
+        self.extra = 'job_home() { echo "home: disk gone"; return 1; }'
+        result = self.run_maint('home', code=1)
+        self.assertIn('home: FAILED after 0s: disk gone', result.stdout)
+        self.assertEqual(self.record('home')['reason'], 'disk gone')
+
+    def test_status_shows_the_timer_pass(self):
+        now = int(time.time())
+        tick = now + 300
+        self.seed('home', 'failed', attempt=now - 600, finished=now - 600)
+        self.extra = f"systemctl() {{ date -d @{tick} '+%a %F %T %Z'; }}"
+        result = self.run_maint('status', 'home')
+        when = lambda t: time.strftime('%Y-%m-%d %H:%M', time.localtime(t))
+        self.assertIn(f'Next check: {when(tick)}', result.stdout)
+        # due 30 minutes after the failure: the pass after the next one
+        self.assertIn(when(tick + 3600), result.stdout.splitlines()[1])
+        self.extra = ''
+        self.assertIn('maint.timer is not active', self.run_maint('status', 'home').stdout)
+
+    def test_lists_are_cut_to_three(self):
+        source = SOURCE.read_text()
+        function = re.search(r'^list_some\(\) \{.*?^\}', source, re.M | re.S)[0]
+        for lines, expected in [('a', 'a'), ('a\nb\nc', 'a, b, c'), ('a\nb\nc\nd\ne', 'a, b, c and 2 more')]:
+            result = subprocess.run(['sh', '-c', function + '\nlist_some "$(printf "' + lines + '")"'],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout, expected)
+
+    def test_intervals_come_from_the_table(self):
+        now = int(time.time())
+        self.seed('scrub', success=now - 10 * 86400)
+        self.assertIn('wait', self.run_maint('plan', 'scrub').stdout)
+        self.seed('disks', success=now - 8 * 86400)
+        self.assertIn('run', self.run_maint('plan', 'disks').stdout)
+        self.seed('home', success=now - 86400)
+        self.assertIn('run', self.run_maint('plan', 'home').stdout)
+
+    def test_requirements_come_from_the_table(self):
+        runtime = RUNTIME.read_text().replace('ready() {', 'real_ready() {', 1)
+        renamed = self.root / 'runtime'
+        renamed.write_text(runtime)
+        self.extra = f'. {shlex.quote(str(renamed))}\n' + '''
+ready() { real_ready "$@"; }
+pgrep() { return 1; }
+apt_busy() { return 0; }
+on_ac() { return 1; }
+'''
+        for job, action, reason in [('update', 'postpone', 'No desktop session'),
+                                    ('thumbs', 'postpone', 'No desktop session'),
+                                    ('packages', 'postpone', 'APT is running'),
+                                    ('scrub', 'postpone', 'On battery'),
+                                    ('disks', 'run', 'Due')]:
+            result = self.run_maint('plan', job)
+            self.assertIn(action, result.stdout, job)
+            self.assertIn(reason, result.stdout, job)
 
     def test_logs_and_permissions(self):
         self.run_maint('home')
@@ -301,7 +373,7 @@ stat() { echo ext4; }
     def test_notification_actions_do_not_keep_job_lock(self):
         self.extra = '''
 as_user() { sleep 2; }
-job_home() { notify_do App Summary Body action=Action true; }
+job_home() { notify normal G Summary Body action=Action true; }
 '''
         self.run_maint('home')
         with (self.state / 'lock').open('w') as lock:

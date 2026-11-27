@@ -183,7 +183,7 @@ do_services() {
         svc_enable power-profiles-daemon.service
     fi
     ((SEL[swap])) && svc_enable earlyoom.service
-    ((SEL[maint])) && svc_enable maint.service
+    ((SEL[maint])) && svc_enable maint.timer
     if ((SEL[logs])); then
         save_sysctl "$REPO"/root/watchdog/etc/sysctl.d/*.conf
         svc_refresh watchdog.service put_tree watchdog

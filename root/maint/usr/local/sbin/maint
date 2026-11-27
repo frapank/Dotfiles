@@ -10,10 +10,10 @@ usage() {
     cat <<EOF
 Usage: maint status [JOB] | plan [JOB] | logs [JOB]
   or:  maint run | retry [JOB...] | JOB
-Snapshots, updates and cleanup: the maint service checks every hour.
+Snapshots, updates and cleanup: maint.timer runs the due jobs every hour.
 A job run by hand starts now; retry waits for an active run to finish.
 
-  status [JOB]  state, last success, next due time; with JOB: attempt and duration
+  status [JOB]  state, last success, next run; with JOB: attempt and duration
   plan [JOB]    show due jobs and local prerequisites, without changing anything
   logs [JOB]    latest job output, or the maintenance journal without JOB
   run           run due jobs, continue after failures and return failure if any failed
@@ -25,7 +25,8 @@ A job run by hand starts now; retry waits for an active run to finish.
   -h, --help    show this help
 
 Plan does not probe the network or refresh package lists. Readiness can change
-before execution. Failed and postponed jobs are checked again after one hour.
+before execution. Failed and postponed jobs run again at the first hourly pass
+at least 30 minutes later.
 
 Examples:
   doas maint status update
@@ -70,39 +71,55 @@ apt_busy() { pgrep -x 'apt|apt-get|aptitude|dpkg|unattended-upgr|packagekitd' >/
 
 as_user() { /usr/local/libexec/as-session-user "$@"; }
 
-notify() { as_user notify-send -i g0wm -a "$2 Maintenance" -u "$1" "$3" "$4" >/dev/null 2>&1 || true; }
-
-notify_log() {
-    (
-        exec 9>&-
-        [ "$(as_user notify-send -i g0wm -a "$1 Maintenance" -u critical -A default=Logs "$2" "$3" 2>/dev/null)" = default ] &&
-            as_user foot -- /usr/local/bin/logs -p service maint
-    ) >/dev/null 2>&1 &
+# notify [-r ID] URGENCY GLYPH SUMMARY BODY [KEY=Label COMMAND...]
+# a click opens the logs, the button runs COMMAND as root. It waits for the click
+# in a unit of its own: maint.service ends with its run, and the button can start
+# maint again
+notify() {
+    detach /usr/local/sbin/maint notify-wait "$@"
 }
 
-notify_job() {
-    (
-        exec 9>&-
-        case $(as_user notify-send -i g0wm -a "󰖷 Maintenance" -u critical \
-            -A default=Logs -A retry=Retry "Maintenance failed" "$1 failed" 2>/dev/null) in
-        default) as_user foot -- /usr/local/bin/logs -p service maint ;;
-        retry) as_user foot --hold -- doas /usr/local/sbin/maint retry "$1" ;;
-        esac
-    ) >/dev/null 2>&1 &
-}
-
-notify_do() {
-    g=$1 sum=$2 body=$3 act=$4
+notify_wait() {
+    n_id=0
+    if [ "$1" = -r ]; then
+        n_id=$2
+        shift 2
+    fi
+    n_urg=$1 n_app="$2 Maintenance" n_sum=$3 n_body=$4
     shift 4
-    (
-        exec 9>&-
-        case $(as_user notify-send -i g0wm -a "$g Maintenance" -u normal -t 30000 \
-            -A default=Logs -A "$act" "$sum" "$body" 2>/dev/null) in
-        default) as_user foot -- /usr/local/bin/logs -p service maint >/dev/null 2>&1 ;;
-        "${act%%=*}") "$@" ;;
-        esac
-    ) &
+    n_act=${1:-}
+    [ $# = 0 ] || shift
+    case $(as_user notify-send -i g0wm -a "$n_app" -u "$n_urg" -r "$n_id" ${n_act:+-t 30000} \
+        -A default=Logs ${n_act:+-A "$n_act"} "$n_sum" "$n_body" 2>/dev/null) in
+    '') ;;
+    default) as_user foot -- /usr/local/bin/logs -p service maint ;;
+    "${n_act%%=*}") "$@" ;;
+    esac
 }
+
+# runs a command out of maint.service and of its lock, without waiting for it
+detach() {
+    systemd-run --quiet --collect --no-block --no-ask-password --description='Maintenance notification' \
+        -- "$@" >/dev/null 2>&1 && return 0
+    "$@" >/dev/null 2>&1 9>&- &
+}
+
+# the first 3 lines of $1 in one line, and how many more
+list_some() {
+    printf '%s\n' "$1" | awk 'NF { n++; if (n <= 3) s = s (n > 1 ? ", " : "") $0 }
+        END { printf "%s", s; if (n > 3) printf " and %d more", n - 3 }'
+}
+
+# what comes from the network is read by a throwaway user, without access to the
+# system or to the terminal. Options for systemd-run can come before the command
+sandbox() (
+    [ ! -t 0 ] || exec </dev/null
+    systemd-run --quiet --pipe --wait --collect --service-type=exec \
+        -p DynamicUser=yes -p ProtectHome=yes -p PrivateDevices=yes -p CapabilityBoundingSet= \
+        -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes \
+        -p RestrictAddressFamilies='AF_UNIX AF_INET AF_INET6 AF_NETLINK' \
+        -p SystemCallFilter=@system-service -p SystemCallArchitectures=native "$@"
+)
 
 on_ac() {
     found=0
@@ -158,10 +175,6 @@ job_home() {
     if [ -d "$old" ] && [ ! -L "$old" ] && [ "$(stat -c %Z "$old")" -lt "$(awk '/^btime/ { print $2 }' /proc/stat)" ]; then
         rm -rf -- "$old" && log "home: deleted $old, the copy from before the subvolume"
     fi
-    if [ "$(stat -f -c %T /home)" != btrfs ] || ! btrfs subvolume show /home >/dev/null 2>&1; then
-        log "home: /home is not a btrfs subvolume"
-        return 1
-    fi
     if [ ! -e "$SNAPDIR" ] && [ ! -L "$SNAPDIR" ]; then
         btrfs subvolume create "$SNAPDIR" >/dev/null || return 1
         chmod 0700 "$SNAPDIR"
@@ -193,20 +206,12 @@ job_home() {
 # thumbnails
 
 job_thumbs() {
-    if ! pgrep -xo g0wm >/dev/null; then
-        postpone "nobody logged in"
-        return 2
-    fi
     as_user /usr/local/libexec/thumbs-clean 2>&1
 }
 
 # trash
 
 job_trash() {
-    if ! pgrep -xo g0wm >/dev/null; then
-        postpone "nobody logged in"
-        return 2
-    fi
     as_user /usr/local/libexec/trash-clean 2>&1
 }
 
@@ -223,8 +228,8 @@ job_disks() {
     }
     printf '%s\n' "$out" | sed 's/^! /worse: /; s/^/disks: /'
     news=$(printf '%s\n' "$out" | sed -n 's/^! //p')
-    [ -z "$news" ] || notify_log  "Disk health" "$news
-Back up what matters. Click to see the log."
+    [ -z "$news" ] || notify critical  "Disk health" "$news
+Back up what matters."
 }
 
 # integrity
@@ -235,10 +240,6 @@ job_integrity() {
         log "integrity: debsums not installed"
         return 0
     }
-    if apt_busy; then
-        postpone "apt is running"
-        return 2
-    fi
     debsums -c 2>/dev/null | LC_ALL=C sort -u >"$STATE/integrity.new"
     touch "$STATE/integrity"
     new=$(LC_ALL=C comm -13 "$STATE/integrity" "$STATE/integrity.new")
@@ -248,8 +249,12 @@ job_integrity() {
         log "integrity: $n changed package files, none new"
         return 0
     fi
+    # the packages they come from: a name says more than a path
+    pkgs=$(printf '%s\n' "$new" | xargs -d '\n' dpkg -S 2>/dev/null | sed -n 's|^\(.*\): /.*|\1|p' |
+        tr ',' '\n' | sed 's/^ *//; s/:.*//' | LC_ALL=C sort -u)
     printf '%s\n' "$new" | sed 's/^/integrity: changed /'
-    notify_log "Integrity" "$(printf '%s\n' "$new" | grep -c .) package files changed since last week, like $(printf '%s\n' "$new" | head -n1). Click to see the log."
+    [ -z "$pkgs" ] || log "integrity: in $(printf '%s\n' "$pkgs" | paste -sd ' ')"
+    notify critical  "Integrity" "$(printf '%s\n' "$new" | grep -c .) package files changed since last week$([ -z "$pkgs" ] || printf ', in %s' "$(list_some "$pkgs")")."
 }
 
 # vulnerabilities
@@ -266,16 +271,22 @@ job_cves() {
         log "cves: no VERSION_CODENAME in /etc/os-release"
         return 1
     }
-    curl -fsS -I -o /dev/null --proto =https --tlsv1.2 --max-time 30 https://security-tracker.debian.org/tracker/ 2>/dev/null || {
-        postpone "security-tracker.debian.org not reachable"
+    # one download for both reports: debsecan reads it from a read-only bind
+    data=$STATE/debsecan
+    mkdir -p "$data" || return 1
+    if ! sandbox curl -fsS --proto =https --tlsv1.2 --max-time 120 \
+        "https://security-tracker.debian.org/tracker/debsecan/release/1/$suite" >"$data/$suite.new"; then
+        rm -f -- "$data/$suite.new"
+        postpone "Debian security tracker not reachable"
         return 2
-    }
-    # what comes from the network is parsed as nobody
-    open=$(runuser -u nobody -- debsecan --suite "$suite" --format summary 2>&1) || {
+    fi
+    chmod 0644 "$data/$suite.new" && mv -f -- "$data/$suite.new" "$data/$suite" || return 1
+    set -- -p BindReadOnlyPaths="$data/$suite:/run/debsecan/$suite" debsecan --suite "$suite" --source file:///run/debsecan
+    open=$(sandbox "$@" --format summary 2>&1) || {
         printf '%s\n' "$open"
         return 1
     }
-    fixed=$(runuser -u nobody -- debsecan --suite "$suite" --only-fixed --format packages 2>&1) || {
+    fixed=$(sandbox "$@" --only-fixed --format packages 2>&1) || {
         printf '%s\n' "$fixed"
         return 1
     }
@@ -285,7 +296,8 @@ job_cves() {
         return 0
     fi
     printf '%s\n' "$fixed" | sed 's/^/cves: fix not installed: /'
-    notify_log  "Vulnerabilities" "$(printf '%s\n' "$fixed" | grep -c .) packages have a security fix in Debian that is not installed, like $(printf '%s\n' "$fixed" | head -n1). Update with 'doas maint update'. Click to see the log."
+    notify critical  "Vulnerabilities" "$(printf '%s\n' "$fixed" | grep -c .) packages have a security fix in Debian that is not installed: $(list_some "$fixed")." \
+        update="Update now" /usr/local/sbin/maint retry update
 }
 
 # firmware
@@ -298,7 +310,7 @@ job_firmware() {
     fwupdmgr refresh >/dev/null 2>&1
     # 2: metadata already fresh
     case $? in 0 | 2) ;; *)
-        postpone "metadata not reachable"
+        postpone "Firmware metadata (LVFS) not reachable"
         return 2
         ;;
     esac
@@ -308,7 +320,7 @@ job_firmware() {
         return 0
         ;;
     *) return 1 ;; esac
-    list=$(printf '%s' "$json" | python3 -c '
+    list=$(printf '%s' "$json" | sandbox python3 -c '
 import json, sys
 for d in json.load(sys.stdin).get("Devices", []):
     if d.get("Releases"):
@@ -319,8 +331,8 @@ for d in json.load(sys.stdin).get("Devices", []):
         return 0
     fi
     printf '%s\n' "$list"
-    notify_do  "Firmware update" "$(printf '%s\n' "$list")
-Install from the gear, or with 'doas fwupdmgr update'." install=Install \
+    notify normal  "Firmware update" "$(printf '%s\n' "$list")
+Install now, or later with 'doas fwupdmgr update'." install=Install \
         as_user foot --hold -- doas fwupdmgr update
 }
 
@@ -331,12 +343,8 @@ job_vesktop() {
         log "vesktop: not installed"
         return 0
     }
-    if ! pgrep -xo g0wm >/dev/null; then
-        postpone "nobody logged in"
-        return 2
-    fi
-    tag=$(curl -fsS --proto =https --tlsv1.2 --max-time 30 https://api.github.com/repos/Vencord/Vesktop/releases/latest |
-        python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null) || {
+    tag=$(sandbox curl -fsS --proto =https --tlsv1.2 --max-time 30 https://api.github.com/repos/Vencord/Vesktop/releases/latest |
+        sandbox python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null) || {
         postpone "GitHub not reachable"
         return 2
     }
@@ -351,7 +359,9 @@ job_vesktop() {
         return 0
     fi
     log "vesktop: $tag out, $v installed"
-    notify normal "" "Vesktop" "Version $tag is out, $v is installed. Download the .deb from github.com/Vencord/Vesktop/releases and install it with 'doas apt install ./vesktop_${tag}_amd64.deb': through apt the sandbox profile comes back after it."
+    notify normal "" "Vesktop" "Version $tag is out, $v is installed. Download vesktop_${tag}_amd64.deb and install it with 'doas apt install ./vesktop_${tag}_amd64.deb': through apt the sandbox profile comes back after it." \
+        open="Open release" as_user systemd-run --user --quiet --collect -E WAYLAND_DISPLAY -- \
+        xdg-open "https://github.com/Vencord/Vesktop/releases/tag/v$tag"
 }
 
 # updates
@@ -360,7 +370,8 @@ unotify() {
     nid=$(as_user notify-send -i g0wm -p -r "${nid:-0}" -a " Update" "$@" 2>/dev/null) || nid=0
 }
 ustep() { unotify -u critical -e "$@"; }
-ufail() { unotify -u critical "$@"; }
+# the progress notification becomes one with the logs, and the button
+ufail() { notify -r "$nid" critical  "$@"; }
 
 snap_root() {
     if [ "$(stat -f -c %T /)" != btrfs ] || ! btrfs subvolume show / >/dev/null 2>&1; then
@@ -424,19 +435,19 @@ net_bad() {
         sleep 1
     done
     if [ "$failed" -gt "$NET_MAX_FAILED" ]; then
-        echo "unstable connection, $failed of $NET_PROBES requests to the repository failed"
+        echo "Unstable connection: $failed of $NET_PROBES requests to the repository failed"
         return 0
     fi
     if [ "$slow" -gt 1 ]; then
-        echo "unstable connection, $slow of $NET_PROBES replies took over ${NET_SLOW_REPLY}s"
+        echo "Unstable connection: $slow of $NET_PROBES replies took over ${NET_SLOW_REPLY}s"
         return 0
     fi
     # 2 MiB, or what arrived in 20 seconds
     bps=$(get -r 0-2097151 --max-time 20 -w '%{speed_download}') || [ -n "$bps" ] || bps=0
     awk -v bps="$bps" -v dl="$1" -v kbs="$NET_MIN_KBS" -v mins="$NET_MAX_MIN" 'BEGIN {
-        if (bps < kbs * 1024) { printf "slow connection, %d KB/s\n", bps / 1024; exit 0 }
+        if (bps < kbs * 1024) { printf "Slow connection: %d KB/s\n", bps / 1024; exit 0 }
         t = dl / bps / 60
-        if (t > mins) { printf "slow connection, %d MB at %d KB/s would take %d minutes\n", dl / 1048576, bps / 1024, t; exit 0 }
+        if (t > mins) { printf "Slow connection: %d MB at %d KB/s would take %d minutes\n", dl / 1048576, bps / 1024, t; exit 0 }
         exit 1
     }'
 }
@@ -448,9 +459,9 @@ net_postponed() {
     days=$((($(date +%s) - m_success) / DAY))
     [ "$days" -ge 3 ] && due netwait "$DAY" || return 0
     touch "$STATE/netwait"
-    # waits for this run to release the lock
-    notify_do  "Update postponed" "No update for $days days: $1. Retried every hour, or update anyway from the gear or with 'doas maint update'." \
-        now="Update now" sh -c 'flock "$1/lock" true && exec /usr/local/sbin/maint update' sh "$STATE"
+    # retry waits for this run to release the lock
+    notify normal  "Update postponed" "No update for $days days. $1. Retried every hour, or update anyway now." \
+        now="Update now" /usr/local/sbin/maint retry update
 }
 
 # returns 3 when it failed and already notified
@@ -468,13 +479,13 @@ update_now() {
 
     if [ -n "$list" ]; then
         if ! apt_get -d full-upgrade 2>&1; then
-            ufail "Update failed" "Download failed, nothing was installed. Retried in one hour."
+            ufail "Update failed" "Download failed, nothing was installed. Retried within the hour."
             return 3
         fi
         b=$(battery)
         if [ -n "$b" ] && [ "$b" -le "$BATTERY_MIN" ]; then
             postpone "Battery at $b%"
-            unotify -u normal "Update postponed" "Battery at $b%, nothing was installed. Retried within the hour."
+            notify -r "$nid" normal  "Update postponed" "Battery at $b%, nothing was installed. Retried within the hour."
             return 2
         fi
         snap_root || {
@@ -483,7 +494,8 @@ update_now() {
         }
         ustep "Download done. Installing..." "Snapshot of / in $ROOTSNAP/$snap. Do not turn it off."
         if ! apt_get full-upgrade 2>&1; then
-            ufail "Update failed" "Stopped while installing: run 'doas apt-get full-upgrade'. Snapshot: $ROOTSNAP/$snap, bootable from GRUB > Snapshots before updates"
+            ufail "Update failed" "Stopped while installing. Finish it, or boot the snapshot $ROOTSNAP/$snap from GRUB > Snapshots before updates." \
+                finish="Finish update" as_user foot --hold -- doas apt-get full-upgrade
             return 3
         fi
     fi
@@ -511,7 +523,7 @@ stale() {
     [ "$sess" = 0 ] || log "update: $sess session(s) still on the old libraries"
     if [ -n "$svc" ]; then
         # needrestart leaves out what would drop the network or the session
-        notify_do  "Restart needed" "Still on the old libraries: $svc$([ "$sess" = 0 ] || echo ", and apps of your session: log out and in again"). Restart them, or the PC." \
+        notify normal  "Restart needed" "Still on the old libraries: $svc$([ "$sess" = 0 ] || echo ", and apps of your session: log out and in again"). Restart them, or the PC." \
             restart=Restart needrestart -r a -q
     elif [ "$sess" != 0 ]; then
         notify normal  "Restart needed" "Apps of your session still run the old libraries: log out and in again."
@@ -519,31 +531,13 @@ stale() {
 }
 
 job_update() {
-    if ! pgrep -xo g0wm >/dev/null; then
-        postpone "nobody logged in"
-        return 2
-    fi
-    if apt_busy; then
-        postpone "apt is running"
-        return 2
-    fi
-    b=$(battery)
-    if [ -n "$b" ] && [ "$b" -le "$BATTERY_MIN" ]; then
-        postpone "battery at $b%"
-        return 2
-    fi
-    used=$(df --output=pcent / | tail -n1 | tr -dc 0-9)
-    if [ "$((100 - used))" -lt "$MIN_FREE" ]; then
-        log "update: / is $used% full"
-        return 1
-    fi
     # a run that was cut off left packages half configured
     if [ -n "$(dpkg --audit 2>/dev/null)" ]; then
         log "update: finishing an interrupted dpkg run"
         DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold 2>&1 || return 1
     fi
     if ! apt-get -qq --error-on=any update >/dev/null 2>&1; then
-        postpone "repositories not reachable"
+        postpone "Package repositories not reachable"
         return 2
     fi
     list=$(pending) || {
@@ -552,7 +546,7 @@ job_update() {
     }
     if command -v flatpak >/dev/null && ! flatpak update -y --noninteractive --system 2>&1; then
         log "update: flatpak update failed"
-        notify normal "" "Flatpak" "Update of the Flatpak apps failed: 'logs service maint'"
+        notify normal "" "Flatpak" "Update of the Flatpak apps failed."
     fi
     if [ -z "$list" ]; then
         log "update: up to date"
@@ -561,13 +555,12 @@ job_update() {
     # shellcheck disable=SC2046
     set -- $(downloads)
     if [ "${FORCE:-0}" = 0 ] && [ "$1" -gt 0 ] && why=$(net_bad "$1" "${2:-}"); then
-        log "update: $why"
         net_postponed "$why"
         postpone "$why"
         return 2
     fi
     if ! systemd-inhibit --list >/dev/null 2>&1; then
-        postpone "cannot block sleep (logind not running)"
+        postpone "Cannot block sleep: logind is not running"
         return 2
     fi
     systemd-inhibit --what=sleep:shutdown:handle-lid-switch:handle-suspend-key:handle-hibernate-key \
@@ -604,7 +597,8 @@ grub_quiet() {
     }
     rm -f "$src"
     update-grub 2>&1 || {
-        notify critical  "GRUB" "update-grub failed, run 'doas update-grub'."
+        notify critical  "GRUB" "update-grub failed." \
+            run="Run update-grub" as_user foot --hold -- doas update-grub
         return 1
     }
 }
@@ -616,7 +610,8 @@ grub_snaps() {
     else
         update-grub 2>&1
     fi || {
-        notify critical  "GRUB" "The snapshots of / are not in the boot menu, run 'doas update-grub'."
+        notify critical  "GRUB" "The snapshots of / are not in the boot menu." \
+            run="Run update-grub" as_user foot --hold -- doas update-grub
         return 1
     }
 }
@@ -625,10 +620,6 @@ grub_snaps() {
 
 # apt removes the old kernels with the orphans: the ones a snapshot of / boots stay marked manual while it exists
 job_kernels() {
-    if apt_busy; then
-        postpone "apt is running"
-        return 2
-    fi
     kept=$STATE/kernels
     want=
     for m in "$ROOTSNAP"/root-*/usr/lib/modules/*; do
@@ -671,10 +662,6 @@ job_kernels() {
 }
 
 job_packages() {
-    if apt_busy; then
-        postpone "apt is running"
-        return 2
-    fi
     apt_get autoremove --purge 2>&1 || return 1
     apt_get autoclean 2>&1
 }
@@ -682,14 +669,6 @@ job_packages() {
 # scrub
 
 job_scrub() {
-    if [ "${SCRUB_FORCE:-0}" = 0 ] && ! on_ac; then
-        postpone "on battery"
-        return 2
-    fi
-    if btrfs scrub status / 2>/dev/null | grep -q 'Status:.*running'; then
-        postpone "already running"
-        return 2
-    fi
     btrfs scrub limit -a -l "$SCRUB_LIMIT" / >/dev/null 2>&1 || true
     btrfs scrub start -B / 2>&1
     rc=$?
@@ -732,9 +711,10 @@ main() {
         fi
         [ $# -eq 0 ] || bad "extra operand '$1'"
         ;;
-    run | update-now | apt-snapshot | loop)
+    run | update-now | apt-snapshot)
         [ $# -eq 0 ] || bad "extra operand '$1'"
         ;;
+    notify-wait) [ $# -ge 4 ] || bad 'missing operand' ;;
     '') bad 'missing COMMAND' ;;
     *)
         valid_job "$command" || bad "unknown job '$command'"
@@ -753,19 +733,12 @@ main() {
     run) (locked && run_due) ;;
     update) (locked && FORCE=1 job update) ;;
     update-now) update_now ;;
+    notify-wait) notify_wait "$@" ;;
     apt-snapshot) (
         mkdir -p "$STATE"
         exec 9>"$STATE/snapshot.lock"
         flock -w 30 9 && apt_snapshot && public
     ) ;;
-    loop)
-        public || return 1
-        sleep 900
-        while :; do
-            (locked && run_due)
-            sleep 3600
-        done
-        ;;
     *) (locked && job "$command") ;;
     esac
 }

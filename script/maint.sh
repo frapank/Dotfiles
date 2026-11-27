@@ -48,7 +48,14 @@ do_maint() {
         die "/etc/overlayroot.conf sets overlayroot: every boot would be in RAM"
     fi
     put_tree session
-    svc_refresh maint.service put_tree maint
+    # until 2026-11 maint.service looped by itself, now maint.timer starts it: the loop
+    # stops under the lock, between two runs
+    if [[ -L /etc/systemd/system/multi-user.target.wants/maint.service ]]; then
+        run "stop the old maint loop, after its current run" flock /var/lib/maint/lock systemctl disable --now maint.service
+    fi
+    # the state from before /var/lib/maint/jobs, nothing reads it now
+    rm -f /var/lib/maint/*.failed
+    svc_refresh maint.timer put_tree maint
     run "maint parses" sh -n /usr/local/sbin/maint
     run "maint state parses" sh -n /usr/local/lib/maint.sh
     run "thumbs-clean parses" python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' /usr/local/libexec/thumbs-clean

@@ -124,10 +124,10 @@ case ${1:-} in
         exit 1
     }
     [ "$1" != maint ] || {
-        echo "maint: snapshots, updates and cleanup, run by the maint service every hour"
+        echo "maint: snapshots, updates and cleanup, run by maint.timer every hour"
         exec cat <<EOF
 
-  doas maint status [JOB]  state, last success, next due time and job details
+  doas maint status [JOB]  state, last success, next run and job details
   doas maint plan [JOB]    show what is due and what would be postponed
   doas maint logs [JOB]    latest job output, or the maintenance journal
   doas maint retry [JOB]   retry failures, waiting for the current run
