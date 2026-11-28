@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """The palette outside the session: the console and the cursors (script/config.sh),
 GRUB (GRUB_COLORS, put in its theme by script/boot.sh), plymouth, the dog of
-the login on tty1 and the wallpapers of g0wm (the rules one is drawn with the deny rules of the AppArmor
-abstractions, so it changes with them).
+the login on tty1 and the tone wallpaper of g0wm. The other wallpaper, dune.png,
+is a picture of its own and keeps its colors.
 
 Not run by itself: script/g0wm-theme.py calls run() with itself, for the
 palette and for read, write and sub.
 """
 
-import html
 import os
 import re
 import struct
@@ -447,7 +446,6 @@ def login(t):
 # thing is lit in each, the rest the greys around it.
 W, H = 3840, 2160
 WALLPAPERS = "home/g0wm/.config/g0wm/wallpapers"
-FONT = "Geist Mono, monospace"
 
 
 def svg(comment, body, bg):
@@ -470,85 +468,8 @@ def wp_tone(t):
                body, t.DESK)
 
 
-def wp_portrait(t):
-    return svg("The logo in its colors, 40% of the screen height.",
-               at(t, 900, {"g": fill(t.ACCENT), "dog": fill(t.TAN), "fur": fill(t.DESK), "prompt": fill(t.DESK)}), t.DESK)
-
-
-def wp_pack(t):
-    # small marks one step above the desk and one lit, right of the middle, inside
-    # what a 3:2 screen still shows: windows cover it most of the time
-    sx = sy = 300
-    cols, rows = W // sx, H // sy
-    x0, y0 = (W - (cols - 1) * sx) / 2, (H - (rows - 1) * sy) / 2
-    lit = (cols // 2 + 2, rows // 2 - 1)
-    dim = {"g": fill(t.SEL), "dog": fill(t.SEL), "fur": fill(t.DESK), "prompt": fill(t.DESK)}
-    on = {"g": fill(t.ACCENT), "dog": fill(t.TAN), "fur": fill(t.DESK), "prompt": fill(t.DESK)}
-    size = 150
-    body = (f'  <defs>\n    <g id="dim">{logo_svg(t, dim, 0, 0, size)}</g>\n'
-            f'    <g id="on">{logo_svg(t, on, 0, 0, size)}</g>\n  </defs>\n')
-    body += "".join(f'  <use href="#{"on" if (c, r) == lit else "dim"}" x="{x0 + c * sx - size / 2:g}" '
-                    f'y="{y0 + r * sy - size / 2:g}"/>\n' for r in range(rows) for c in range(cols))
-    return svg("Small marks, one of them lit.", body, t.DESK)
-
-
-def wp_line(t):
-    # the outlines only, the >_ filled
-    line = f'fill="none" stroke="{t.MUTE}" stroke-width="1.1"'
-    return svg("The logo as a line drawing, the prompt filled.",
-               at(t, 1300, {"g": line, "dog": line, "fur": line, "prompt": fill(t.ACCENT)}), t.DESK)
-
-
-def deny_rules(t):
-    """The deny rules of the AppArmor abstractions, the short ones."""
-    d = os.path.join(t.REPO, "root/apparmor/etc/apparmor.d/abstractions/dotfiles")
-    rules = []
-    for name in ("secrets", "persist", "setuid", "no-av", "root-secrets"):
-        p = os.path.join(d, name)
-        if os.path.exists(p):
-            for line in t.read(p).splitlines():
-                line = line.strip()
-                if re.match(r"(audit )?deny ", line) and len(line) <= 56 and line not in rules:
-                    rules.append(line)
-    return rules or ["audit deny @{HOME}/.ssh/{,**} mrwkl,"]
-
-
-def wp_rules(t):
-    # the field is the deny rules of the sandbox: inside the G they turn amber,
-    # inside the dog light grey, the strokes stay empty. librsvg drops a mask on
-    # text, so clip paths and covers instead
-    rules = deny_rules(t)
-    size, step, chars = 30, 38, 214
-    lines = []
-    for r in range(H // step + 1):
-        line, k = "", r * 3
-        while len(line) < chars + 40:
-            line += rules[k % len(rules)] + "  "
-            k += 1
-        lines.append(html.escape(line[(r * 17) % 40:][:chars]))
-
-    def field(color, weight):
-        return (f'  <g fill="{color}" font-family="{FONT}" font-size="{size}" font-weight="{weight}" xml:space="preserve">\n'
-                + "".join(f'    <text x="0" y="{30 + r * step}">{s}</text>\n' for r, s in enumerate(lines)) + "  </g>\n")
-    big = 1500
-    x0, y0 = W / 2 - big / 2, H / 2 - big / 2
-    tr = f'translate({x0:g} {y0:g}) scale({big / 512:g})'
-
-    def shape(k, c):
-        return f'  <path fill-rule="evenodd" fill="{c}" transform="{tr}" d="{logo_layers(t)[k]}"/>\n'
-
-    def clip(n, k):
-        return f'  <clipPath id="{n}"><path clip-rule="evenodd" transform="{tr}" d="{logo_layers(t)[k]}"/></clipPath>\n'
-    body = (f"  <defs>\n{clip('cg', 'g')}{clip('cd', 'dog')}  </defs>\n" + field(t.SEL, 400)
-            + shape("g", t.DESK) + f'  <g clip-path="url(#cg)">\n{field(t.ACCENT, 600)}  </g>\n'
-            + shape("dog", t.DESK) + f'  <g clip-path="url(#cd)">\n{field(t.SOFT, 600)}  </g>\n'
-            + shape("fur", t.DESK) + shape("prompt", t.DESK))
-    return svg("The deny rules of the AppArmor abstractions, the logo drawn in them.", body, t.DESK)
-
-
 def wallpaper(t):
-    for name, make in (("tone", wp_tone), ("portrait", wp_portrait), ("pack", wp_pack), ("line", wp_line),
-                       ("rules", wp_rules)):
+    for name, make in (("tone", wp_tone),):
         p = os.path.join(t.REPO, WALLPAPERS, f"{name}.svg")
         if t.CHECK and not os.path.exists(p):
             t.STALE.append(os.path.relpath(p, t.REPO))

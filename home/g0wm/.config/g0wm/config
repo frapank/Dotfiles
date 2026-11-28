@@ -31,8 +31,8 @@ look {
     }
     rootcolor #1a1a1aff
     fullscreen_bg #0c0c0cff
-    # empty for none; wallpapers/ has tone, portrait, pack, line and rules
-    wallpaper @HOME@/.config/g0wm/wallpapers/tone.svg
+    # empty for none; wallpapers/ has dune and tone
+    wallpaper @HOME@/.config/g0wm/wallpapers/dune.png
     # up to 31
     tags 1 2 3 4 5 6
 }
