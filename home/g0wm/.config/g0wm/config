@@ -4,17 +4,17 @@ look {
     fonts "Geist Mono:size=11" "Symbols Nerd Font:size=12"
     colors {
         # fg bg border
-        norm #8a8a8aff #0a0a0aff #0a0a0aff
-        sel #e9e9e9ff #0a0a0aff #0a0a0aff
-        urg #e0a86aff #0a0a0aff #e0a86aff
-        title #8a8a8aff #0a0a0aff #0a0a0aff
-        titlesel #e9e9e9ff #0a0a0aff #0a0a0aff
-        status #8a8a8aff #0a0a0aff #0a0a0aff
-        notify #e9e9e9ff #0a0a0aff #e0a86aff
-        notifylow #e9e9e9ff #0a0a0aff #93c2a0ff
-        notifycrit #e9e9e9ff #0a0a0aff #d8625eff
-        runner #e9e9e9ff #0a0a0aff #0a0a0aff
-        runnersuggest #8a8a8aff #0a0a0aff #0a0a0aff
+        norm #8a8a8aff #0c0c0cff #0c0c0cff
+        sel #e9e9e9ff #0c0c0cff #0c0c0cff
+        urg #e0a86aff #0c0c0cff #e0a86aff
+        title #8a8a8aff #0c0c0cff #0c0c0cff
+        titlesel #e9e9e9ff #0c0c0cff #0c0c0cff
+        status #8a8a8aff #0c0c0cff #0c0c0cff
+        notify #e9e9e9ff #0c0c0cff #e0a86aff
+        notifylow #e9e9e9ff #0c0c0cff #93c2a0ff
+        notifycrit #e9e9e9ff #0c0c0cff #d8625eff
+        runner #e9e9e9ff #0c0c0cff #0c0c0cff
+        runnersuggest #8a8a8aff #0c0c0cff #0c0c0cff
         runnersel #e9e9e9ff #333333ff #333333ff
         runnericon #e9e9e9ff #333333ff #555555ff
         # #00000000 follows norm, sel or urg
@@ -29,8 +29,8 @@ look {
         traymenu #00000000 #00000000 #00000000
         traymenusel #00000000 #00000000 #00000000
     }
-    rootcolor #191919ff
-    fullscreen_bg #0a0a0aff
+    rootcolor #1a1a1aff
+    fullscreen_bg #0c0c0cff
     # empty for none; wallpapers/ has tone, portrait, pack, line and rules
     wallpaper @HOME@/.config/g0wm/wallpapers/tone.svg
     # up to 31
@@ -58,7 +58,7 @@ private {
     text "G0wm is hiding this window"
     image @HOME@/.config/g0wm/private.png
     imagesize 128
-    color #0a0a0aff
+    color #0c0c0cff
     textcolor #8a8a8aff
 }
 

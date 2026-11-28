@@ -22,21 +22,21 @@ set background=dark
 g:colors_name = 'dot'
 
 # Palette
-const BG          = '#0a0a0a'
+const BG          = '#0c0c0c'
 const FG          = '#e9e9e9'
 const ACCENT      = '#9d9d9d'
 const MUTED       = '#b1b1b1'
 const NOISE       = '#7d7d7d'
 const DIM         = '#8a8a8a'
-const SPLIT       = '#191919'
-const PMENU_BG    = '#121212'
+const SPLIT       = '#1a1a1a'
+const PMENU_BG    = '#131313'
 const PMENU_FG    = '#e9e9e9'
 const PMENU_SE    = '#b1b1b1'
 const WILD_BG     = '#333333'
 const SBAR_BG     = '#555555'
 const THUMB_BG    = '#b1b1b1'
-const CURSOR_BG   = '#191919'
-const STATUS_BG   = '#191919'
+const CURSOR_BG   = '#1a1a1a'
+const STATUS_BG   = '#1a1a1a'
 const DIFF_ADD_BG = '#1a231a'
 const DIFF_CHG_BG = '#1a1a23'
 const DIFF_DEL_BG = '#231a1a'
@@ -262,7 +262,7 @@ HiSp('SpellRare',   NOISE)
 
 # Terminal colors: foot's, written by script/g0wm-theme.py
 g:terminal_ansi_colors = [
-    '#0a0a0a', '#d8625e', '#83b290', '#c29d75',
+    '#0c0c0c', '#d8625e', '#83b290', '#c29d75',
     '#79accb', '#be95ba', '#6eb3b2', '#9d9d9d',
     '#7d7d7d', '#fb9795', '#a8d8b5', '#eac39a',
     '#9ed3f2', '#e5bbe1', '#93d9d9', '#ffffff',
@@ -272,23 +272,23 @@ g:terminal_ansi_colors = [
 $FZF_DEFAULT_OPTS =
   '--color=' ..
   'fg:#e9e9e9,' ..
-  'bg:#0a0a0a,' ..
+  'bg:#0c0c0c,' ..
   'hl:#e0a86a,' ..
   'fg+:#e9e9e9,' ..
   'bg+:#222222,' ..
   'hl+:#e0a86a,' ..
-  'border:#191919,' ..
+  'border:#1a1a1a,' ..
   'header:#8a8a8a,' ..
-  'gutter:#0a0a0a,' ..
+  'gutter:#0c0c0c,' ..
   'spinner:#8a8a8a,' ..
   'info:#8a8a8a,' ..
   'pointer:#e0a86a,' ..
   'marker:#e0a86a,' ..
   'prompt:#8a8a8a,' ..
   'query:#e9e9e9,' ..
-  'separator:#191919,' ..
+  'separator:#1a1a1a,' ..
   'scrollbar:#555555,' ..
   'label:#8a8a8a,' ..
   'disabled:#555555,' ..
   'preview-fg:#e9e9e9,' ..
-  'preview-bg:#121212'
+  'preview-bg:#131313'

@@ -61,9 +61,9 @@ def contrast(a, b):
 
 
 # Surfaces, one step of OKLab lightness (about 0.035) from each other
-BG = "#0a0a0a"
-POPUP = "#121212"
-HOVER = "#191919"
+BG = "#0c0c0c"
+POPUP = "#131313"
+HOVER = "#1a1a1a"
 SEL = "#222222"
 PRESS = "#2a2a2a"
 LINE = "#333333"

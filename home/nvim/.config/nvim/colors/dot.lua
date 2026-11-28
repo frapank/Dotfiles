@@ -7,21 +7,21 @@ vim.o.background = "dark"
 vim.g.colors_name = "dot"
 
 -- Palette
-local BG          = '#0a0a0a'
+local BG          = '#0c0c0c'
 local FG          = '#e9e9e9'
 local ACCENT      = '#9d9d9d'
 local MUTED       = '#b1b1b1'
 local NOISE       = '#7d7d7d'
 local DIM         = '#8a8a8a'
-local SPLIT       = '#191919'
-local PMENU_BG    = '#121212'
+local SPLIT       = '#1a1a1a'
+local PMENU_BG    = '#131313'
 local PMENU_FG    = '#e9e9e9'
 local PMENU_SE    = '#b1b1b1'
 local WILD_BG     = '#333333'
 local SBAR_BG     = '#555555'
 local THUMB_BG    = '#b1b1b1'
-local CURSOR_BG   = '#191919'
-local STATUS_BG   = '#191919'
+local CURSOR_BG   = '#1a1a1a'
+local STATUS_BG   = '#1a1a1a'
 local DIFF_ADD_BG = '#1a231a'
 local DIFF_CHG_BG = '#1a1a23'
 local DIFF_DEL_BG = '#231a1a'
@@ -233,7 +233,7 @@ vim.cmd('hi link @diff.plus diffAdded | hi link @diff.minus diffRemoved | hi lin
 
 -- Terminal colors: foot's, written by script/g0wm-theme.py
 local term_colors = {
-    '#0a0a0a', '#d8625e', '#83b290', '#c29d75',
+    '#0c0c0c', '#d8625e', '#83b290', '#c29d75',
     '#79accb', '#be95ba', '#6eb3b2', '#9d9d9d',
     '#7d7d7d', '#fb9795', '#a8d8b5', '#eac39a',
     '#9ed3f2', '#e5bbe1', '#93d9d9', '#ffffff',
@@ -246,23 +246,23 @@ end
 vim.env.FZF_DEFAULT_OPTS =
   '--color=' ..
   'fg:#e9e9e9,' ..
-  'bg:#0a0a0a,' ..
+  'bg:#0c0c0c,' ..
   'hl:#e0a86a,' ..
   'fg+:#e9e9e9,' ..
   'bg+:#222222,' ..
   'hl+:#e0a86a,' ..
-  'border:#191919,' ..
+  'border:#1a1a1a,' ..
   'header:#8a8a8a,' ..
-  'gutter:#0a0a0a,' ..
+  'gutter:#0c0c0c,' ..
   'spinner:#8a8a8a,' ..
   'info:#8a8a8a,' ..
   'pointer:#e0a86a,' ..
   'marker:#e0a86a,' ..
   'prompt:#8a8a8a,' ..
   'query:#e9e9e9,' ..
-  'separator:#191919,' ..
+  'separator:#1a1a1a,' ..
   'scrollbar:#555555,' ..
   'label:#8a8a8a,' ..
   'disabled:#555555,' ..
   'preview-fg:#e9e9e9,' ..
-  'preview-bg:#121212'
+  'preview-bg:#131313'

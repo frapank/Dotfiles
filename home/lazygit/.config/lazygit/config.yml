@@ -22,16 +22,16 @@ gui:
     searchingActiveBorderColor:
       - "#e0a86a"
     inactiveViewSelectedLineBgColor:
-      - "#191919"
+      - "#1a1a1a"
     defaultFgColor:
       - "#e9e9e9"
     unstagedChangesColor:
       - "#d8625e"
     cherryPickedCommitFgColor:
-      - "#0a0a0a"
+      - "#0c0c0c"
     cherryPickedCommitBgColor:
       - "#cba6ce"
     markedBaseCommitFgColor:
-      - "#0a0a0a"
+      - "#0c0c0c"
     markedBaseCommitBgColor:
       - "#88bcdb"
