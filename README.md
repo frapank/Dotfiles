@@ -189,7 +189,7 @@ With usbguard new devices stay blocked. When you plug one in a notification arri
 
 ## Checks and monitoring
 
-- watchdog: sends notifications for crashes, disk errors, temperature, battery, microphone and webcam in use, AppArmor denials etc.
+- watchdog: short English notifications for crashes, disk errors, temperature, batteries, microphone use, open webcam devices and AppArmor denials. Each error gets a separate notification; app changes and recovery update existing condition alerts. Important alerts wait for the desktop session, with four senders at most and state kept across service restarts. Privacy checks run every 5s, failed services every 15s, batteries every 30s and disks every 60s. Disks warn at 90% and become critical at 95%, including inode usage; filesystems of at least 8 GiB also warn below 2 GiB free and become critical below 512 MiB.
 - logs: to read the logs, like logs apparmor or logs firewall.
 - conns: shows the open connections with the program and its AppArmor profile.
 - traces: shows or deletes recent files, histories, thumbnails, trash and clipboard.
@@ -201,6 +201,10 @@ job results, logs and retry locking with disposable jobs and temporary state.
 
 `python3 .github/helpers.py` checks helper arguments, status output, compatibility
 wrappers, bar actions, restore output and notification follow-ups with mocked session commands. The lint job runs it too.
+
+`python3 .github/watchdog.py` checks queued delivery, separate error notifications, disk and battery
+thresholds, privacy changes, restart results and bounded senders with mocked desktop commands.
+The lint job runs it too.
 
 The CI runs three integration scenarios in a disposable Debian 13 VM: first
 installation, second installation (idempotence), and rollback after an injected

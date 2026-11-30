@@ -5,6 +5,10 @@ Description=Notifications for crashes, errors, devices and low batteries
 ExecStart=/usr/local/libexec/watchdog
 Restart=always
 RestartSec=5
+RuntimeDirectory=watchdog
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077
 # root for the kernel log and the session: the logs it opens run in foot as the user
 NoNewPrivileges=yes
 ProtectSystem=full

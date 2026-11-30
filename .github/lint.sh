@@ -108,6 +108,7 @@ if ((${#missing[@]})); then fail "not in the list of home/bin/.local/bin/dotfile
 
 python3 .github/helpers.py || fail "helper behavior"
 python3 .github/maint.py || fail "maintenance behavior"
+python3 .github/watchdog.py || fail "watchdog behavior"
 
 echo "c"
 xml=/usr/share/wayland-protocols/staging/security-context/security-context-v1.xml
