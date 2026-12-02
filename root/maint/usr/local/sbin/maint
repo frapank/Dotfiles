@@ -121,6 +121,17 @@ sandbox() (
         -p SystemCallFilter=@system-service -p SystemCallArchitectures=native "$@"
 )
 
+wait_for_network() {
+    # The timer can start maint before Wi-Fi reconnects after resume.
+    if command -v nm-online >/dev/null; then
+        nm-online --quiet --timeout=45 || :
+    fi
+    [ "$#" -gt 0 ] || return 0
+    # DNS can lag behind NetworkManager after resume. Let the actual download
+    # report any remaining failure, including when it uses a proxy.
+    timeout 45 sh -c 'until getent ahosts "$1" >/dev/null; do sleep 2; done' sh "$1" || :
+}
+
 on_ac() {
     found=0
     for s in /sys/class/power_supply/*; do
@@ -274,6 +285,7 @@ job_cves() {
     # one download for both reports: debsecan reads it from a read-only bind
     data=$STATE/debsecan
     mkdir -p "$data" || return 1
+    wait_for_network security-tracker.debian.org
     if ! sandbox curl -fsS --proto =https --tlsv1.2 --max-time 120 \
         "https://security-tracker.debian.org/tracker/debsecan/release/1/$suite" >"$data/$suite.new"; then
         rm -f -- "$data/$suite.new"
@@ -307,6 +319,7 @@ job_firmware() {
         log "firmware: fwupd not installed"
         return 0
     }
+    wait_for_network
     fwupdmgr refresh >/dev/null 2>&1
     # 2: metadata already fresh
     case $? in 0 | 2) ;; *)
@@ -343,6 +356,7 @@ job_vesktop() {
         log "vesktop: not installed"
         return 0
     }
+    wait_for_network api.github.com
     tag=$(sandbox curl -fsS --proto =https --tlsv1.2 --max-time 30 https://api.github.com/repos/Vencord/Vesktop/releases/latest |
         sandbox python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null) || {
         postpone "GitHub not reachable"
@@ -536,6 +550,7 @@ job_update() {
         log "update: finishing an interrupted dpkg run"
         DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold 2>&1 || return 1
     fi
+    wait_for_network
     if ! apt-get -qq --error-on=any update >/dev/null 2>&1; then
         postpone "Package repositories not reachable"
         return 2
