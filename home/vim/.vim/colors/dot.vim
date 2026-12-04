@@ -1,17 +1,6 @@
 vim9script
 
-# dot.vim
-#
-# Minimal black & grey colorscheme for Vim
-#
-# Supports:
-#  - GVim / MacVim
-#  - truecolor terminals
-#  - 256-color terminals
-#  - basic 16-color terminals
-#
-# Requires Vim 9.x (vim9script)
-# Doesn't work in Neovim
+# Grayscale theme for Vim 9 with truecolor, xterm-256 and ANSI fallbacks.
 
 hi clear
 if exists('syntax_on')
@@ -113,21 +102,18 @@ def ToCterm(hex: string): string
   return result
 enddef
 
-# Highlight helpers
 def Hi(group: string, fg: string, bg: string, attr: string = 'NONE')
   const cfg = ToCterm(fg)
   const cbg = ToCterm(bg)
   execute $"hi {group} guifg={fg} guibg={bg} gui={attr} cterm={attr} ctermfg={cfg} ctermbg={cbg}"
 enddef
 
-# Spell-style groups. Only sets the undercurl ("special") color.
 def HiSp(group: string, sp: string)
   const csp = ToCterm(sp)
   execute $"hi {group} guisp={sp} gui=undercurl cterm=undercurl ctermul={csp}"
 enddef
 
-# Base syntax groups, deliberately monochrome.
-# Below are the only ones that break from plain FG on BG
+# Keep most syntax monochrome so UI accents stand out.
 const groups = [
   'Constant', 'Character', 'Number', 'Boolean', 'Float',
   'Identifier', 'Function',
@@ -142,7 +128,6 @@ endfor
 Hi('Underlined', LINK, BG, 'underline')
 Hi('Ignore',      BG, BG)
 
-# Custom groups
 Hi('Normal',         FG,       BG)
 
 Hi('LineNr',         DIM,      BG)
@@ -181,7 +166,6 @@ Hi('StatusLineNC',   DIM,      SPLIT)
 Hi('StatusLineTerm',   FG,     STATUS_BG, 'bold')
 Hi('StatusLineTermNC', DIM,     SPLIT)
 
-# the statusline of the vimrc: the mode and the dot of a modified file
 Hi('StlMode',        AMBER,    STATUS_BG, 'bold')
 Hi('StlMod',         AMBER,    STATUS_BG, 'bold')
 
@@ -229,10 +213,54 @@ Hi('Comment',        NOISE,    BG,      'italic')
 Hi('Todo',           AMBER,    BG,       'bold')
 Hi('SpecialComment', AMBER,    BG)
 
+Hi('markdownH1',               AMBER, 'NONE', 'bold')
+Hi('markdownH2',               FG,    'NONE', 'bold')
+Hi('markdownH3',               MUTED, 'NONE', 'bold')
+hi! link markdownH4 markdownH3
+hi! link markdownH5 markdownH3
+hi! link markdownH6 markdownH3
+Hi('markdownHeadingDelimiter', NOISE, 'NONE')
+Hi('markdownRule',             NOISE, 'NONE')
+hi! link dotMarkdownRule markdownRule
+
+Hi('markdownListMarker',       ACCENT, 'NONE')
+Hi('dotMarkdownTaskOpen',      NOISE, 'NONE')
+Hi('dotMarkdownTaskDone',      GREEN, 'NONE', 'bold')
+Hi('markdownBlockquote',       ACCENT, 'NONE', 'bold')
+hi! link dotMarkdownQuote markdownBlockquote
+Hi('dotMarkdownNote',          LINK,  'NONE', 'bold')
+Hi('dotMarkdownTip',           GREEN, 'NONE', 'bold')
+Hi('dotMarkdownWarning',       AMBER, 'NONE', 'bold')
+
+hi! link markdownLinkText Underlined
+Hi('markdownUrl',              NOISE, 'NONE')
+Hi('markdownLinkDelimiter',    NOISE, 'NONE')
+hi! link markdownLinkTextDelimiter markdownLinkDelimiter
+hi! link markdownLink markdownUrl
+hi! link dotMarkdownLinkParentheses markdownUrl
+hi! link markdownFootnote Underlined
+hi! link markdownFootnoteDefinition Underlined
+hi! link dotMarkdownFootnoteMarker markdownLinkDelimiter
+
+Hi('markdownCode',             FG,    CURSOR_BG)
+Hi('markdownCodeBlock',        FG,    PMENU_BG)
+Hi('markdownCodeDelimiter',    NOISE, 'NONE')
+Hi('dotMarkdownFenceLanguage', DIM,   PMENU_BG)
+Hi('dotMarkdownCodePanel',     'NONE', PMENU_BG)
+
+Hi('dotMarkdownTableHeader',   FG,    'NONE', 'bold')
+Hi('dotMarkdownTablePipe',     DIM, 'NONE')
+Hi('dotMarkdownTableDivider',  NOISE, 'NONE')
+Hi('markdownLineBreak',       AMBER, 'NONE', 'underline')
+
+Hi('makeTarget',              AMBER, 'NONE', 'bold')
+Hi('makeSpecTarget',          AMBER, 'NONE', 'bold')
+Hi('makeIdent',               MUTED, 'NONE')
+
 Hi('Error',          RED,      BG,       'bold')
 Hi('ErrorMsg',       RED,      BG,       'bold')
 
-# the diff and patch syntax (git commit --verbose, .patch files), as delta
+# Match delta colors in patch files and verbose commit buffers.
 Hi('diffAdded',      GREEN,    BG)
 Hi('diffRemoved',    RED,      BG)
 Hi('diffChanged',    AMBER,    BG)
@@ -247,14 +275,11 @@ Hi('Scrollbar',      THUMB_BG, SBAR_BG)
 Hi('ToolbarLine',    MUTED,    SPLIT)
 Hi('ToolbarButton',  FG,       SPLIT,    'bold')
 
-# :terminal buffers
 Hi('Terminal',        FG,      BG)
 
-# Termdebug plugin
 Hi('debugPC',          BG,     ACCENT)
 Hi('debugBreakpoint',  ACCENT,   SPLIT)
 
-# Spelling
 HiSp('SpellBad',    RED)
 HiSp('SpellCap',    AMBER)
 HiSp('SpellLocal',  DIM)
