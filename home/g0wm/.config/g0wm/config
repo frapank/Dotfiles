@@ -45,7 +45,8 @@ windows {
     gaps 2
     gappx_inner 5
     gappx_outer 4
-    titlepadding 2
+    # times the font height, 0 for automatic
+    titleheight 1.1
     alwaysprivate false
     privatetitle "G0wm is hiding this window"
     titleclosecolor #d8625eff
@@ -63,8 +64,7 @@ private {
 }
 
 bar {
-    barpadding 0
-    # -1 follows barpadding
+    # px from the screen edges
     barmarginx 0
     barmarginy 0
     # -1 follows the font height
@@ -76,8 +76,6 @@ bar {
     bartagdotround 0.55
     runner_pillheight 1
     runner_pillpadding 1
-    notification_privatecolor #cba6ceff
-    notification_publiccolor #88bcdbff
     # a hidden notification is left out of screen sharing, with no placeholder
     notification_privatehide true
     notification_actionsign 
@@ -87,10 +85,6 @@ opacity {
     opacity_enabled false
     opacity_focus 0.82
     opacity_unfocus 0.82
-    # below 0 follows opacity_deco
-    opacity_bar -1
-    opacity_title -1
-    opacity_border -1
     # normal or blur
     opacity_type blur
 }
@@ -103,7 +97,7 @@ input {
     cursor_size 20
     # none, flat or adaptive
     accel_profile flat
-    touchpad_natural_scrolling true
+    natural_scrolling true
 }
 
 # layout: symbol, then tile or tabbed

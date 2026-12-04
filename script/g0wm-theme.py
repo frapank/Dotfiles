@@ -873,7 +873,6 @@ def g0wm_colors():
     # behind the wallpaper while it loads, and around fullscreen windows
     for k, v in (("rootcolor", DESK), ("fullscreen_bg", BG), ("titleclosecolor", RED),
                  ("privatecolor", VISITED), ("publiccolor", LINK),
-                 ("notification_privatecolor", VISITED), ("notification_publiccolor", LINK),
                  # the placeholder of private windows in screen sharing
                  ("color", BG), ("textcolor", DIM)):
         text = sub(G0WM, text, rf"^(\s+{k} )#\S+$", lambda m, v=v: m[1] + v + "ff")
